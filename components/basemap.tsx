@@ -27,6 +27,18 @@ const CARTO_LAND = `${CARTO}/light_nolabels/{z}/{x}/{y}{r}.png`;
 const CARTO_LABELS = `${CARTO}/light_only_labels/{z}/{x}/{y}{r}.png`;
 
 /**
+ * Stadia's "Alidade Smooth" is a clean, minimal, realistic light basemap (CARTO
+ * Positron lineage): off-white land, soft-green parks, quiet grey labels, with
+ * crisp street detail at city zoom and legible state/city labels across India.
+ * Stadia serves it key-free from localhost, so it is the default for local
+ * development — a single combined layer, already quiet enough to skip the warming
+ * filter Esri needs. A deployed origin is rejected (HTTP 401) without a free
+ * Stadia key, so hosted builds fall back to Esri below.
+ */
+const STADIA_SMOOTH =
+  "https://tiles.stadiamaps.com/tiles/alidade_smooth/{z}/{x}/{y}{r}.png";
+
+/**
  * Esri's Light Gray canvas stops carrying Indian detail past z16 — beyond that
  * the service returns a "map data not yet available" placeholder. Capping the
  * native zoom makes Leaflet upscale the last real tile instead, which on flat
@@ -39,6 +51,16 @@ const LABEL_MIN_ZOOM = Number(tokens.mapLabelMinZoom);
 /** …and are dropped again once upscaling would blow them up to headlines. */
 const LABEL_MAX_ZOOM = Number(tokens.mapLabelMaxZoom);
 const LABEL_OPACITY = Number(tokens.mapLabelOpacity);
+
+/**
+ * Stadia only serves key-free tiles to `localhost` / `127.0.0.1`; any other
+ * origin (a LAN IP, a deployed domain) gets a 401. Gate on that so those builds
+ * fall back to Esri instead of rendering a blank map.
+ */
+function isLocalhost() {
+  if (typeof window === "undefined") return false;
+  return /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+}
 
 /**
  * Google localizes geopolitical boundaries from the loader's `region: "IN"`
@@ -79,9 +101,9 @@ export function Basemap() {
   // configured. The loader sets region=IN before this layer is constructed.
   if (GOOGLE_MAPS_API_KEY) return <IndiaLocalizedBasemap />;
 
-  // CARTO's unkeyed tiles carry an "API KEY REQUIRED" watermark, so Esri is the
-  // default; CARTO Positron — sharper, and English-only labels — is used when a
-  // key is configured.
+  // CARTO Positron — sharper, English-only labels — when a key is configured.
+  // Its unkeyed tiles carry an "API KEY REQUIRED" watermark, which is why the
+  // key-free default is Stadia (localhost) / Esri (hosted) rather than CARTO.
   if (CARTO_KEY) {
     const key = `?key=${encodeURIComponent(CARTO_KEY)}`;
     return (
@@ -106,6 +128,21 @@ export function Basemap() {
     );
   }
 
+  // Default for local development: Stadia Alidade Smooth — clean, minimal and
+  // realistic, key-free from localhost. It already reads quiet, so it renders as
+  // a single unfiltered layer rather than the warmed Esri land/label split.
+  if (isLocalhost()) {
+    return (
+      <TileLayer
+        url={STADIA_SMOOTH}
+        maxZoom={20}
+        attribution="© Stadia Maps © OpenMapTiles © OpenStreetMap contributors"
+      />
+    );
+  }
+
+  // Hosted fallback: Esri Light Gray, key-free on every origin and warmed to the
+  // Fixo palette by the `basemap-land` / `basemap-labels` filters in globals.css.
   return (
     <>
       <TileLayer
